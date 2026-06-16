@@ -26,11 +26,14 @@ COPY run.py .
 
 RUN mkdir -p /app/data
 
+# Hugging Face Spaces 要求使用 7860 端口
 ENV HOST=0.0.0.0
-ENV PORT=8000
+ENV PORT=7860
 ENV TIMEZONE=Asia/Shanghai
 ENV TZ=Asia/Shanghai
+# Hugging Face Spaces 使用 HTTPS，需要开启 Secure Cookies
+ENV SECURE_COOKIES=true
 
-EXPOSE 8000
+EXPOSE 7860
 
 CMD ["python", "run.py"]
