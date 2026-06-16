@@ -1,3 +1,4 @@
+from dataclasses import asdict
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
@@ -18,9 +19,11 @@ from ..core.kimi_account_store import (
     add_kimi_account,
     delete_kimi_account,
     load_kimi_accounts,
+    new_kimi_account,
+    save_kimi_accounts,
     update_kimi_account,
 )
-from ..core.keys import create_key, delete_key
+from ..core.keys import create_key, delete_key, init_key_store, list_keys
 from ..core.kimi_token_store import save_kimi_token
 from ..core.token_manager import get_token_manager, replace_token_manager
 from ..kimi.protocol import KIMI_SUBSCRIPTION_PATH, KimiAPIError
@@ -403,5 +406,65 @@ def create_api_router() -> APIRouter:
         if detail is None:
             return JSONResponse({"error": "Not found"}, status_code=404)
         return JSONResponse(detail)
+
+    @router.get("/data/export")
+    async def data_export(request: Request):
+        if not verify_session(request):
+            return JSONResponse({"error": "Unauthorized"}, status_code=401)
+        import time as _time
+        accounts = load_kimi_accounts()
+        keys = list_keys()
+        return JSONResponse({
+            "export_time": _time.time(),
+            "kimi_accounts": [asdict(acc) for acc in accounts],
+            "api_keys": [asdict(k) for k in keys],
+        })
+
+    @router.post("/data/import")
+    async def data_import(request: Request):
+        if not verify_session(request):
+            return JSONResponse({"error": "Unauthorized"}, status_code=401)
+        if not verify_csrf(request):
+            return JSONResponse({"error": "Forbidden"}, status_code=403)
+
+        try:
+            body = await request.json()
+        except Exception:
+            return JSONResponse({"success": False, "error": "无效请求"}, status_code=400)
+
+        accounts_data = body.get("accounts", [])
+        keys_data = body.get("keys", [])
+
+        try:
+            # 清空现有 accounts
+            save_kimi_accounts([])
+
+            # 导入 accounts
+            for acc in accounts_data:
+                new_kimi_account(
+                    raw_token=acc["raw_token"],
+                    name=acc.get("name"),
+                    enabled=acc.get("enabled", True),
+                    max_concurrency=acc.get("max_concurrency"),
+                    min_interval_seconds=acc.get("min_interval_seconds"),
+                    device_id=acc.get("device_id"),
+                )
+
+            # 清空现有 keys
+            existing_keys = list_keys()
+            for k in existing_keys:
+                delete_key(k.key)
+
+            # 导入 keys（只恢复 name，生成新 key）
+            for key in keys_data:
+                create_key(name=key.get("name"))
+
+            await _reload_account_pool()
+            return JSONResponse({"success": True, "message": "数据导入成功"})
+        except Exception as exc:
+            return JSONResponse(
+                {"success": False, "error": f"数据导入失败: {exc}"},
+                status_code=500,
+            )
 
     return router

@@ -1,8 +1,10 @@
-import type { ReactNode } from "react"
+import { useState, useRef, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
 import {
   Activity,
   AlertTriangle,
+  ArrowDownToLine,
+  ArrowUpFromLine,
   ArrowRight,
   CheckCircle2,
   Clock,
@@ -24,6 +26,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
+import { toast } from "sonner"
 
 interface StatCardProps {
   icon: ReactNode
@@ -392,6 +395,119 @@ function QuickActionsCard() {
   )
 }
 
+function DataManagementCard() {
+  const [exporting, setExporting] = useState(false)
+  const [importing, setImporting] = useState(false)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+
+  const handleExport = async () => {
+    setExporting(true)
+    try {
+      const data = await api.exportData()
+      const blob = new Blob([JSON.stringify(data, null, 2)], {
+        type: "application/json",
+      })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement("a")
+      a.href = url
+      const now = new Date()
+      const dateStr = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}_${String(now.getHours()).padStart(2, "0")}${String(now.getMinutes()).padStart(2, "0")}`
+      a.download = `kimi2api_backup_${dateStr}.json`
+      document.body.appendChild(a)
+      a.click()
+      document.body.removeChild(a)
+      URL.revokeObjectURL(url)
+      toast.success("数据导出成功", {
+        description: `已导出 ${data.kimi_accounts.length} 个账号和 ${data.api_keys.length} 个 API Key`,
+      })
+    } catch (err) {
+      toast.error("导出失败", {
+        description: err instanceof Error ? err.message : "未知错误",
+      })
+    } finally {
+      setExporting(false)
+    }
+  }
+
+  const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+
+    setImporting(true)
+    try {
+      const text = await file.text()
+      const data = JSON.parse(text)
+
+      const accounts = data.kimi_accounts || data.accounts || []
+      const keys = data.api_keys || data.keys || []
+
+      if (accounts.length === 0 && keys.length === 0) {
+        toast.error("导入失败", { description: "文件中没有可导入的数据" })
+        return
+      }
+
+      await api.importData({ accounts, keys })
+      toast.success("数据导入成功", {
+        description: `已导入 ${accounts.length} 个账号和 ${keys.length} 个 API Key（Key 已重新生成）`,
+      })
+    } catch (err) {
+      toast.error("导入失败", {
+        description: err instanceof Error ? err.message : "文件格式错误",
+      })
+    } finally {
+      setImporting(false)
+      if (fileInputRef.current) {
+        fileInputRef.current.value = ""
+      }
+    }
+  }
+
+  return (
+    <Card className="border-border/60 shadow-sm">
+      <CardHeader className="pb-1">
+        <CardTitle className="flex items-center gap-2 text-sm font-medium">
+          <Database className="size-4 text-primary" />
+          数据管理
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <p className="text-xs text-muted-foreground">
+          导出备份可在 Space 重启后一键恢复账号和 API Key 数据
+        </p>
+        <div className="grid grid-cols-2 gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-9 justify-start text-xs"
+            onClick={handleExport}
+            disabled={exporting}
+          >
+            <ArrowUpFromLine className="size-4" />
+            {exporting ? "导出中..." : "导出数据"}
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-9 justify-start text-xs"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={importing}
+          >
+            <ArrowDownToLine className="size-4" />
+            {importing ? "导入中..." : "导入数据"}
+          </Button>
+        </div>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".json"
+          className="hidden"
+          onChange={handleImport}
+        />
+      </CardContent>
+    </Card>
+  )
+}
+
 export default function DashboardPage() {
   const { data, loading, error } = usePolling<DashboardStats>(
     api.stats,
@@ -480,6 +596,7 @@ export default function DashboardPage() {
         <div className="space-y-5">
           <LogPolicyCard data={data ?? undefined} loading={loading} />
           <QuickActionsCard />
+          <DataManagementCard />
           <Card className="border-border/60 shadow-sm">
             <CardContent className="pt-4">
               <div className="flex items-center gap-3">

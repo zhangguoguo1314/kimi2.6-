@@ -155,4 +155,20 @@ export const api = {
 
   getLogDetail: (requestId: string) =>
     request<import("@/types").LogDetailData>(`/logs/${requestId}`),
+
+  exportData: () =>
+    request<{
+      export_time: number
+      kimi_accounts: Record<string, unknown>[]
+      api_keys: Record<string, unknown>[]
+    }>("/data/export"),
+
+  importData: (payload: {
+    accounts?: Record<string, unknown>[]
+    keys?: Record<string, unknown>[]
+  }) =>
+    request<{ success: boolean; message?: string; error?: string }>("/data/import", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 }
